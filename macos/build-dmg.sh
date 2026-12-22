@@ -48,7 +48,8 @@ hdiutil create \
   -ov -format UDRW \
   "${DIST}/rw.dmg"
 
-MOUNT_DIR="$(hdiutil attach -readwrite -noverify -noautoopen "${DIST}/rw.dmg" | awk '/\/Volumes\// {print $3; exit}')"
+MOUNT_DIR="$(hdiutil attach -readwrite -noverify -noautoopen "${DIST}/rw.dmg" | awk -F'\t' '/\/Volumes\// {print $NF; exit}')"
+echo "Mounted at: ${MOUNT_DIR}"
 sleep 2
 
 osascript <<EOF || echo "WARN: Finder DMG styling skipped on headless runner"
@@ -74,7 +75,9 @@ end tell
 EOF
 
 sync
-hdiutil detach "${MOUNT_DIR}"
+if [ -n "${MOUNT_DIR}" ]; then
+  hdiutil detach "${MOUNT_DIR}" || hdiutil detach -force "${MOUNT_DIR}"
+fi
 hdiutil convert "${DIST}/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "${DIST}/${DMG_NAME}"
 rm -f "${DIST}/rw.dmg"
 echo "==> Done: ${DIST}/${DMG_NAME}"
