@@ -51,7 +51,7 @@ hdiutil create \
 MOUNT_DIR="$(hdiutil attach -readwrite -noverify -noautoopen "${DIST}/rw.dmg" | awk '/\/Volumes\// {print $3; exit}')"
 sleep 2
 
-osascript <<EOF
+osascript <<EOF || echo "WARN: Finder DMG styling skipped on headless runner"
 tell application "Finder"
   tell disk "${APP_NAME}"
     open
