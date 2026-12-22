@@ -1,0 +1,16 @@
+# Rust build artifacts
+/target/
+/installer/target/
+/dist/
+
+# Runtime / WebView2 cache
+*.WebView2/
+*.log
+*.state
+*.hwnd
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

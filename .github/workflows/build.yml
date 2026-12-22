@@ -1,0 +1,37 @@
+name: Build Phoenix Discord Installers (EXE + DMG)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Phoenix Discord app (release)
+        run: cargo build --release
+      - name: Build sleek Phoenix Discord Setup EXE
+        run: cargo build --release --manifest-path installer/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phoenix-discord-setup-windows-x64
+          path: installer/target/release/phoenix-discord-setup.exe
+
+  build-macos-dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build universal styled macOS DMG
+        run: |
+          chmod +x macos/build-dmg.sh
+          ./macos/build-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phoenix-discord-macos-dmg
+          path: dist/Phoenix-Discord-0.3.0-universal.dmg

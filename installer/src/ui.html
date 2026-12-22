@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Phoenix Discord Setup</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --card: rgba(20, 20, 30, 0.78);
+    --line: rgba(255, 255, 255, 0.08);
+    --text: #f5f6fb;
+    --muted: #98a0b8;
+    --blurple: #5865f2;
+    --ember: #fa1e4e;
+    --violet: #a855f7;
+    --ok: #23d18b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  .stage {
+    position: relative;
+    width: 100%; height: 100%;
+    padding: 20px 28px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background:
+      radial-gradient(520px 300px at 8% 0%, rgba(88, 101, 242, 0.28), transparent 65%),
+      radial-gradient(460px 280px at 96% 100%, rgba(250, 30, 78, 0.24), transparent 65%),
+      #0a0a0f;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+  }
+  /* Opera GX style subtle tech dot grid */
+  .grid {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(rgba(255,255,255,0.065) 1px, transparent 1px);
+    background-size: 22px 22px;
+    mask-image: radial-gradient(circle at 50% 45%, #000 40%, transparent 92%);
+  }
+  /* Animated ambient edge accent (top) */
+  .top-rail {
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--blurple), var(--violet), var(--ember), var(--blurple));
+    background-size: 200% 100%;
+    animation: rail 4.5s linear infinite;
+  }
+  @keyframes rail { 0% { background-position: 0% 0%; } 100% { background-position: 200% 0%; } }
+
+  /* Frameless titlebar */
+  .titlebar {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; justify-content: space-between;
+    margin: -6px -10px 0 0;
+  }
+  .brand-mini {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600;
+  }
+  .dot-live {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--blurple), var(--ember));
+    box-shadow: 0 0 10px rgba(250, 30, 78, 0.65);
+  }
+  .win-btns { display: flex; gap: 4px; }
+  .win-btn {
+    width: 28px; height: 24px; border: 0; border-radius: 6px;
+    background: transparent; color: var(--muted); cursor: pointer;
+    font-size: 14px; display: grid; place-items: center;
+    transition: background 120ms, color 120ms;
+  }
+  .win-btn:hover { background: rgba(255,255,255,0.09); color: #fff; }
+  .win-btn.close:hover { background: #e81123; color: #fff; }
+
+  /* Hero */
+  .hero {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; gap: 18px;
+    margin-top: 6px;
+  }
+  .logo-wrap {
+    position: relative;
+    width: 68px; height: 68px; flex: 0 0 68px;
+    border-radius: 18px;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, #5865f2 0%, #8f4be8 52%, #f0325d 100%);
+    box-shadow: 0 12px 34px rgba(88, 101, 242, 0.36), 0 0 0 1px rgba(255,255,255,0.16) inset;
+  }
+  .logo-wrap svg { width: 42px; height: 42px; }
+  .hero h1 { font-size: 26px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; }
+  .hero p { margin-top: 5px; font-size: 12.5px; color: var(--muted); }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .pill {
+    font-size: 10.5px; font-weight: 600; color: #dbe0f3;
+    padding: 3px 9px; border-radius: 99px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.10);
+  }
+
+  /* Views */
+  .panel {
+    position: relative; z-index: 2;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 16px;
+    backdrop-filter: blur(12px);
+    min-height: 122px;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .hidden { display: none !important; }
+
+  .opt-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 0;
+  }
+  .opt-row + .opt-row { border-top: 1px solid rgba(255,255,255,0.05); }
+  .opt-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .opt-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+  /* Modern toggle switch */
+  .switch { position: relative; width: 34px; height: 19px; flex: 0 0 34px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; cursor: pointer;
+    background: rgba(255,255,255,0.14); border-radius: 99px;
+    transition: background 180ms;
+  }
+  .slider::before {
+    content: ""; position: absolute; width: 13px; height: 13px;
+    left: 3px; top: 3px; border-radius: 50%; background: #fff;
+    transition: transform 180ms cubic-bezier(.22,1,.36,1);
+  }
+  .switch input:checked + .slider {
+    background: linear-gradient(90deg, var(--blurple), var(--ember));
+  }
+  .switch input:checked + .slider::before { transform: translateX(15px); }
+
+  /* Google Installer Loading Bar */
+  .prog-wrap { padding: 8px 2px; }
+  .prog-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 10px;
+  }
+  .prog-status { font-size: 13px; font-weight: 600; color: var(--text); }
+  .prog-pct { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .track {
+    position: relative; width: 100%; height: 6px;
+    border-radius: 99px; overflow: hidden;
+    background: rgba(255, 255, 255, 0.10);
+  }
+  .fill {
+    position: relative; height: 100%; width: 0%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--blurple), var(--violet), var(--ember));
+    box-shadow: 0 0 14px rgba(168, 85, 247, 0.55);
+    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    overflow: hidden;
+  }
+  /* Shimmer sweep over determinate bar */
+  .fill::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+    animation: sheen 1.3s linear infinite;
+  }
+  @keyframes sheen { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+
+  /* Indeterminate Google Material two-segment bar */
+  .track.indeterminate .fill { width: 0% !important; transition: none; box-shadow: none; }
+  .seg {
+    position: absolute; top: 0; bottom: 0; border-radius: 99px;
+    background: linear-gradient(90deg, var(--blurple), var(--violet), var(--ember));
+    box-shadow: 0 0 12px rgba(88, 101, 242, 0.65);
+    display: none;
+  }
+  .track.indeterminate .seg { display: block; }
+  .seg.a { animation: g-indet-a 2.1s cubic-bezier(0.65, 0.815, 0.735, 0.395) infinite; }
+  .seg.b { animation: g-indet-b 2.1s cubic-bezier(0.165, 0.84, 0.44, 1) 1.15s infinite; }
+  @keyframes g-indet-a {
+    0%   { left: -35%; right: 100%; }
+    60%  { left: 100%; right: -90%; }
+    100% { left: 100%; right: -90%; }
+  }
+  @keyframes g-indet-b {
+    0%   { left: -200%; right: 100%; }
+    60%  { left: 107%;  right: -8%; }
+    100% { left: 107%;  right: -8%; }
+  }
+
+  .prog-hint { margin-top: 10px; font-size: 11px; color: var(--muted); }
+
+  /* Done state */
+  .done-box { text-align: center; padding: 6px 0; }
+  .check {
+    width: 40px; height: 40px; border-radius: 50%; margin: 0 auto 8px;
+    display: grid; place-items: center;
+    background: rgba(35, 209, 139, 0.14);
+    border: 1px solid rgba(35, 209, 139, 0.45);
+    color: var(--ok); font-size: 20px; font-weight: 700;
+  }
+  .done-box h2 { font-size: 15px; font-weight: 700; }
+  .done-box p { font-size: 11px; color: var(--muted); margin-top: 4px; word-break: break-all; }
+
+  /* Footer */
+  .footer {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .foot-meta { font-size: 10.5px; color: var(--muted); }
+  .actions { display: flex; gap: 8px; }
+  .btn {
+    border: 0; border-radius: 9px; padding: 10px 20px;
+    font-size: 12.5px; font-weight: 700; cursor: pointer;
+    transition: transform 110ms, filter 140ms, box-shadow 140ms;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary {
+    color: #fff;
+    background: linear-gradient(95deg, var(--blurple) 0%, #8b5cf6 52%, var(--ember) 100%);
+    box-shadow: 0 8px 22px rgba(88, 101, 242, 0.35);
+  }
+  .btn-primary:hover { filter: brightness(1.08); box-shadow: 0 10px 26px rgba(250, 30, 78, 0.32); }
+  .btn-ghost {
+    color: var(--text);
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.10);
+  }
+  .btn-ghost:hover { background: rgba(255,255,255,0.14); }
+  .btn-danger {
+    color: #fff;
+    background: linear-gradient(95deg, #d9264e, #a81235);
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="top-rail"></div>
+  <div class="grid"></div>
+
+  <div class="titlebar" onmousedown="if(event.target.closest('.win-btns'))return; send('drag');">
+    <div class="brand-mini"><span class="dot-live"></span>PHOENIX SETUP · v0.3.0</div>
+    <div class="win-btns">
+      <button class="win-btn" title="Minimize" onclick="send('minimize')">−</button>
+      <button class="win-btn close" title="Close" onclick="send('close')">×</button>
+    </div>
+  </div>
+
+  <div class="hero">
+    <div class="logo-wrap">
+      <svg viewBox="0 0 64 64" fill="none">
+        <path d="M32 6 L37 19 C47 21 53 28 53 38 C53 45 48 51 41 53 L41 44 L23 44 L23 53 C16 51 11 45 11 38 C11 28 17 21 27 19 L32 6 Z" fill="#FAFAFF"/>
+        <circle cx="25" cy="34" r="4.5" fill="#7C52EE"/>
+        <circle cx="39" cy="34" r="4.5" fill="#B63DA8"/>
+      </svg>
+    </div>
+    <div>
+      <h1 id="heroTitle">Phoenix Discord</h1>
+      <p id="heroSub">Ultra-light native Rust shell for Windows with Gaming Mode RAM trimming.</p>
+      <div class="pills">
+        <span class="pill">0.74 MB Native Rust</span>
+        <span class="pill">~41 MB Gaming RAM</span>
+        <span class="pill">Official Login</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <!-- Install options view -->
+    <div id="viewOptions">
+      <div class="opt-row">
+        <div>
+          <div class="opt-title">Desktop shortcut</div>
+          <div class="opt-sub">Add Phoenix Discord icon to your desktop</div>
+        </div>
+        <label class="switch"><input id="optDesktop" type="checkbox" checked><span class="slider"></span></label>
+      </div>
+      <div class="opt-row">
+        <div>
+          <div class="opt-title">Start Menu shortcut</div>
+          <div class="opt-sub">Launch quickly from Windows Search</div>
+        </div>
+        <label class="switch"><input id="optStartMenu" type="checkbox" checked><span class="slider"></span></label>
+      </div>
+      <div class="opt-row">
+        <div>
+          <div class="opt-title">Launch on Windows startup</div>
+          <div class="opt-sub">Starts trimmed in the system tray</div>
+        </div>
+        <label class="switch"><input id="optAutoStart" type="checkbox"><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <!-- Uninstall options view -->
+    <div id="viewUninstall" class="hidden">
+      <div class="opt-row">
+        <div>
+          <div class="opt-title">Remove saved Discord login &amp; cache</div>
+          <div class="opt-sub">Leave off to keep your WebView2 session for reinstalls</div>
+        </div>
+        <label class="switch"><input id="optWipe" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin-top:10px;">
+        Removes the Phoenix Discord binary, shortcuts, startup entry, and Apps &amp; Features registration.
+      </p>
+    </div>
+
+    <!-- Google Installer loading bar view -->
+    <div id="viewProgress" class="hidden">
+      <div class="prog-wrap">
+        <div class="prog-head">
+          <div id="progStatus" class="prog-status">Preparing native installer…</div>
+          <div id="progPct" class="prog-pct"></div>
+        </div>
+        <div id="track" class="track indeterminate">
+          <div class="seg a"></div>
+          <div class="seg b"></div>
+          <div id="fill" class="fill"></div>
+        </div>
+        <div id="progHint" class="prog-hint">Per-user install · No administrator prompt required</div>
+      </div>
+    </div>
+
+    <!-- Done view -->
+    <div id="viewDone" class="hidden">
+      <div class="done-box">
+        <div class="check">✓</div>
+        <h2 id="doneTitle">Phoenix Discord is ready</h2>
+        <p id="doneSub">Installed cleanly.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div id="footMeta" class="foot-meta">%LOCALAPPDATA%\Programs\PhoenixDiscord</div>
+    <div class="actions" id="footActions">
+      <button id="btnInstall" class="btn btn-primary" onclick="startInstall()">Install Phoenix Discord</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const send = (msg) => window.ipc && window.ipc.postMessage(msg);
+  const $ = (id) => document.getElementById(id);
+
+  function showOnly(id) {
+    ["viewOptions", "viewUninstall", "viewProgress", "viewDone"].forEach(v => {
+      $(v).classList.toggle("hidden", v !== id);
+    });
+  }
+
+  function startInstall() {
+    showOnly("viewProgress");
+    $("footActions").innerHTML = "";
+    send("install:" + JSON.stringify({
+      desktop: $("optDesktop").checked,
+      startmenu: $("optStartMenu").checked,
+      autostart: $("optAutoStart").checked,
+    }));
+  }
+
+  function startUninstall() {
+    showOnly("viewProgress");
+    $("footActions").innerHTML = "";
+    send("uninstall:" + JSON.stringify({ wipe_data: $("optWipe").checked }));
+  }
+
+  window.__setMode = (mode) => {
+    if (mode === "uninstall") {
+      $("heroTitle").textContent = "Uninstall Phoenix Discord";
+      $("heroSub").textContent = "Cleanly remove Phoenix Discord from this computer.";
+      $("footMeta").textContent = "Per-user uninstaller";
+      showOnly("viewUninstall");
+      $("footActions").innerHTML =
+        '<button class="btn btn-ghost" onclick="send(\'close\')">Cancel</button>' +
+        '<button class="btn btn-danger" onclick="startUninstall()">Uninstall</button>';
+    }
+  };
+
+  window.__progress = (pct, status, indeterminate) => {
+    $("progStatus").textContent = status;
+    const track = $("track");
+    if (indeterminate) {
+      track.classList.add("indeterminate");
+      $("progPct").textContent = "";
+    } else {
+      track.classList.remove("indeterminate");
+      $("fill").style.width = Math.max(0, Math.min(100, pct)) + "%";
+      $("progPct").textContent = Math.round(pct) + "%";
+    }
+  };
+
+  window.__done = (path) => {
+    showOnly("viewDone");
+    $("doneTitle").textContent = "Phoenix Discord is ready";
+    $("doneSub").textContent = path;
+    $("footActions").innerHTML =
+      '<button class="btn btn-ghost" onclick="send(\'close\')">Close</button>' +
+      '<button class="btn btn-primary" onclick="send(\'launch\')">Launch Phoenix Discord</button>';
+  };
+
+  window.__uninstalled = () => {
+    showOnly("viewDone");
+    $("doneTitle").textContent = "Phoenix Discord removed";
+    $("doneSub").textContent = "All program files, shortcuts, and registry entries were removed.";
+    $("footActions").innerHTML =
+      '<button class="btn btn-primary" onclick="send(\'close\')">Done</button>';
+  };
+
+  window.__error = (msg) => {
+    showOnly("viewDone");
+    $("doneTitle").textContent = "Something went wrong";
+    $("doneSub").textContent = msg;
+    document.querySelector(".check").textContent = "!";
+    document.querySelector(".check").style.color = "#ff5c7c";
+    $("footActions").innerHTML =
+      '<button class="btn btn-ghost" onclick="send(\'close\')">Close</button>';
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Phoenix Discord</string>
+  <key>CFBundleDisplayName</key>
+  <string>Phoenix Discord</string>
+  <key>CFBundleIdentifier</key>
+  <string>local.phoenix.discord</string>
+  <key>CFBundleVersion</key>
+  <string>0.3.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.3.0</string>
+  <key>CFBundleExecutable</key>
+  <string>phoenix-discord</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Discord voice channels and calls require microphone access.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Discord video calls require camera access.</string>
+</dict>
+</plist>

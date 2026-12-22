@@ -1,0 +1,23 @@
+[package]
+name = "phoenix-discord-setup"
+version = "0.3.0"
+edition = "2021"
+description = "Sleek Opera GX / Discord / Google-style native Rust installer for Phoenix Discord"
+
+[dependencies]
+tao = "0.35"
+wry = "0.57"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
