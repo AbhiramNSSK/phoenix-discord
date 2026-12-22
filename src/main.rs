@@ -1,6 +1,7 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
 mod icon;
+mod splash;
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -48,6 +49,7 @@ const ALLOWED_DOMAINS: &[&str] = &[
 enum UserEvent {
     PageLoaded(String, u128),
     TitleChanged(String),
+    RevealMain,
 }
 
 #[derive(Clone, Copy)]
@@ -183,6 +185,7 @@ fn apply_dark_titlebar(window: &Window) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
     let hwnd = window.hwnd() as _;
     let enabled: i32 = 1;
+    let round: i32 = 2; // DWMWCP_ROUND on Windows 11
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -190,6 +193,7 @@ fn apply_dark_titlebar(window: &Window) {
             &enabled as *const _ as *const _,
             std::mem::size_of::<i32>() as u32,
         );
+        let _ = DwmSetWindowAttribute(hwnd, 33, &round as *const _ as *const _, 4);
     }
 }
 
@@ -433,7 +437,8 @@ fn main() {
         .with_inner_size(LogicalSize::new(DEFAULT_W, DEFAULT_H))
         .with_min_inner_size(LogicalSize::new(800.0, 540.0))
         .with_theme(Some(Theme::Dark))
-        .with_window_icon(win_icon);
+        .with_visible(false)
+        .with_window_icon(win_icon.clone());
 
     if let Some(b) = load_bounds(&bounds_path) {
         wb = wb
@@ -445,6 +450,34 @@ fn main() {
     let window = wb.build(&event_loop).expect("failed to create main window");
     apply_dark_titlebar(&window);
     write_instance_hwnd(&hwnd_path, &window);
+
+    // Sleek instant Phoenix splash screen shown while discord.com/app loads in parallel.
+    let splash_window = WindowBuilder::new()
+        .with_title("Phoenix Discord Loading")
+        .with_inner_size(LogicalSize::new(320.0, 260.0))
+        .with_resizable(false)
+        .with_decorations(false)
+        .with_always_on_top(true)
+        .with_theme(Some(Theme::Dark))
+        .with_window_icon(win_icon)
+        .build(&event_loop)
+        .ok();
+
+    let splash_webview = splash_window.as_ref().and_then(|sw| {
+        apply_dark_titlebar(sw);
+        WebViewBuilder::new()
+            .with_html(splash::splash_html())
+            .with_background_color((10, 10, 15, 255))
+            .build(sw)
+            .ok()
+    });
+
+    // Safety fallback: reveal main window even if offline or slow CDN takes >6s.
+    let fallback_proxy = proxy.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        let _ = fallback_proxy.send_event(UserEvent::RevealMain);
+    });
 
     let window_created_ms = start.elapsed().as_millis();
 
@@ -494,7 +527,7 @@ fn main() {
     log_line(
         &log_path,
         &format!(
-            "--- launch v0.3 --- window_created_ms={window_created_ms} webview_ready_ms={webview_ready_ms} host_ram_mb={host_ram_mb:.1}"
+            "--- launch v0.4 --- window_created_ms={window_created_ms} webview_ready_ms={webview_ready_ms} host_ram_mb={host_ram_mb:.1}"
         ),
     );
 
@@ -540,6 +573,9 @@ fn main() {
     let hwnd_path_loop = hwnd_path.clone();
     let mut hibernated = false;
     let mut was_minimized = false;
+    let mut splash_opt = splash_window;
+    let mut splash_wv_opt = splash_webview;
+    let mut revealed = false;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -610,6 +646,26 @@ fn main() {
                         process_working_set_mb()
                     ),
                 );
+                if !revealed {
+                    revealed = true;
+                    window.set_visible(true);
+                    window.set_focus();
+                    splash_wv_opt.take();
+                    if let Some(sw) = splash_opt.take() {
+                        sw.set_visible(false);
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::RevealMain) => {
+                if !revealed {
+                    revealed = true;
+                    window.set_visible(true);
+                    window.set_focus();
+                    splash_wv_opt.take();
+                    if let Some(sw) = splash_opt.take() {
+                        sw.set_visible(false);
+                    }
+                }
             }
             Event::UserEvent(UserEvent::TitleChanged(title)) => {
                 if title.is_empty() || title == "about:blank" {

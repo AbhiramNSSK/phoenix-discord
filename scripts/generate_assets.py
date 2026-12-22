@@ -190,8 +190,22 @@ def main():
     icon_1024 = render_phoenix_icon(1024)
     icon_1024.save(os.path.join(ASSETS, "phoenix-1024.png"))
 
+    # Apple HIG macOS icon: 824x824 squircle centered on 1024x1024 transparent canvas with subtle shadow
+    mac_canvas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    mac_inner = icon_1024.resize((824, 824), Image.Resampling.LANCZOS)
+    shadow = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    shadow_alpha = mac_inner.split()[3]
+    black_pad = Image.new("RGBA", (824, 824), (0, 0, 0, 96))
+    shadow.paste(black_pad, (100, 114), mask=shadow_alpha)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(22))
+    mac_canvas = Image.alpha_composite(mac_canvas, shadow)
+    mac_canvas.alpha_composite(mac_inner, (100, 100))
+    mac_canvas.save(os.path.join(ASSETS, "phoenix-macos-1024.png"))
+
     icon_256 = icon_1024.resize((256, 256), Image.Resampling.LANCZOS)
     icon_256.save(os.path.join(ASSETS, "phoenix-256.png"))
+    icon_128 = icon_1024.resize((128, 128), Image.Resampling.LANCZOS)
+    icon_128.save(os.path.join(ASSETS, "phoenix-128.png"))
 
     # Multi-size Windows ICO
     ico_path = os.path.join(ASSETS, "phoenix.ico")

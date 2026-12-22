@@ -9,15 +9,25 @@
   <key>CFBundleIdentifier</key>
   <string>local.phoenix.discord</string>
   <key>CFBundleVersion</key>
-  <string>0.3.0</string>
+  <string>0.4.0</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.3.0</string>
+  <string>0.4.0</string>
   <key>CFBundleExecutable</key>
   <string>phoenix-discord</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
+  <key>CFBundleIconFile</key>
+  <string>PhoenixDiscord</string>
+  <key>CFBundleIconName</key>
+  <string>PhoenixDiscord</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.social-networking</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Discord voice channels and calls require microphone access.</string>
   <key>NSCameraUsageDescription</key>

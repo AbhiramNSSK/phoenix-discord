@@ -1471,7 +1471,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-discord-setup"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "tao",
  "windows-sys 0.59.0",
