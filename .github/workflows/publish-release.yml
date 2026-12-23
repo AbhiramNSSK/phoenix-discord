@@ -1,0 +1,50 @@
+name: Publish Release from CI Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build workflow run ID'
+        required: true
+      tag:
+        description: 'Release tag'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts from run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -D release-assets
+          find release-assets -type f -exec ls -lh {} \;
+
+      - name: Create/update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ASSETS=$(find release-assets -type f | sort)
+          if gh release view "${{ inputs.tag }}" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "${{ inputs.tag }}" $ASSETS -R "${{ github.repository }}" --clobber
+          else
+            gh release create "${{ inputs.tag }}" $ASSETS \
+              -R "${{ github.repository }}" \
+              --title "Phoenix Discord ${{ inputs.tag }} (Standalone C++20 + CEF 150)" \
+              --latest \
+              --notes "Rebuilt Windows client as a **100% standalone C++20 + CEF 150 (Chromium 150)** single-purpose Discord browser — **zero Electron, zero Node.js, zero VC++ Redistributable, and zero Microsoft Edge WebView2 dependency** (completely eliminates \`HRESULT(0x80070002)\`).
+
+          ### What's New in ${{ inputs.tag }}
+          - **Standalone Chromium 150 Engine (C++20 + CEF):** Embeds minimal Chromium 150 (\`en-US\`) directly inside Phoenix Discord with Alloy runtime style (zero Chrome tabs/address bar/toolbar).
+          - **Static \`/MT\` CRT:** Runs cleanly on fresh Windows 10/11 installs with zero extra runtime dependencies.
+          - **Full Discord Features:** Hardware GPU rasterization, WebRTC voice/video/screen-share permissions, hCaptcha, Cloudflare Turnstile, and Google OAuth allowed natively; external links open in your default browser.
+          - **Gaming Mode RAM Controls:** Closing to tray automatically trims working sets across the entire CEF process tree; manual **Trim RAM Now** & **Hibernate (Near-Zero RAM)** modes preserve login session in \`%LOCALAPPDATA%\\PhoenixDiscord\\cef-profile\`.
+          - **Per-User Installer (No Admin Prompt):** Inno Setup LZMA2 installer (\`phoenix-discord-setup.exe\`) + standalone portable ZIP (\`phoenix-discord-win64-portable.zip\`).
+          - **macOS:** Ultra-light native **WKWebView** universal DMG (\`Phoenix-Discord-0.5.0-universal.dmg\`)."
+          fi
+          gh release view "${{ inputs.tag }}" -R "${{ github.repository }}" --json url,assets --jq '{url, assets: [.assets[] | "\(.name) (\(.size) bytes)"]}'
