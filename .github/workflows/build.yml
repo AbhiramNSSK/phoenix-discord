@@ -1,4 +1,4 @@
-name: Build Phoenix Discord Installers (EXE + DMG)
+name: Build Phoenix Discord Installers (CEF Windows + WKWebView macOS)
 
 on:
   workflow_dispatch:
@@ -6,30 +6,79 @@ on:
     branches: [main]
 
 jobs:
-  build-windows-exe:
+  build-windows-cef:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build Phoenix Discord app (release)
-        run: cargo build --release
-      - name: Build sleek Phoenix Discord Setup EXE
-        run: cargo build --release --manifest-path installer/Cargo.toml
+
+      - name: Download & extract CEF 150 minimal (Windows x64)
+        id: cef
+        shell: pwsh
+        run: |
+          $cefVersion = "150.0.26+g3457369+chromium-150.0.7871.323"
+          $tarFile = "cef_binary_${cefVersion}_windows64_minimal.tar.xz"
+          $dirName = "cef_binary_${cefVersion}_windows64_minimal"
+          $cefRoot = (Join-Path $env:RUNNER_TEMP $dirName) -replace '\\', '/'
+          if (-not (Test-Path "$cefRoot/cmake/FindCEF.cmake")) {
+            $archive = Join-Path $env:RUNNER_TEMP $tarFile
+            Write-Host "Downloading $tarFile from Spotify CEF CDN..."
+            Invoke-WebRequest -Uri "https://cef-builds.spotifycdn.com/$tarFile" -OutFile $archive
+            tar -xf $archive -C $env:RUNNER_TEMP
+            if (-not (Test-Path "$cefRoot/cmake/FindCEF.cmake")) {
+              Write-Host "tar extraction incomplete, trying 7z..."
+              $tarOnly = $archive -replace '\.xz$', ''
+              7z x -y $archive "-o$env:RUNNER_TEMP"
+              7z x -y $tarOnly "-o$env:RUNNER_TEMP"
+            }
+          }
+          Write-Host "CEF_ROOT=$cefRoot"
+          echo "CEF_ROOT=$cefRoot" >> $env:GITHUB_ENV
+
+      - name: Configure C++20 CEF app (CMake + MSVC)
+        shell: pwsh
+        run: |
+          cmake -S native-cef -B build-cef -G "Visual Studio 17 2022" -A x64 -DCEF_ROOT="$env:CEF_ROOT"
+
+      - name: Build Phoenix Discord CEF (Release)
+        shell: pwsh
+        run: |
+          cmake --build build-cef --config Release --parallel
+
+      - name: Package portable ZIP & Inno Setup installer
+        shell: pwsh
+        run: |
+          $stage = Join-Path $PWD "build-cef/Release"
+          if (-not (Test-Path "$stage/phoenix-discord.exe")) {
+            throw "Missing built phoenix-discord.exe in $stage"
+          }
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/phoenix-discord-win64-portable.zip" -CompressionLevel Optimal -Force
+
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            $isccDefault = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $isccDefault)) {
+              choco install innosetup -y --no-progress
+            }
+          }
+          $iscc = if (Get-Command ISCC.exe -ErrorAction SilentlyContinue) { "ISCC.exe" } else { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DBuildDir=$stage" "/O$PWD\dist" "native-cef\installer.iss"
+          Get-ChildItem dist | Format-Table Name, Length
+
       - uses: actions/upload-artifact@v4
         with:
-          name: phoenix-discord-setup-windows-x64
+          name: phoenix-discord-cef-windows-x64
           path: |
-            installer/target/release/phoenix-discord-setup.exe
-            target/release/phoenix-discord.exe
+            dist/phoenix-discord-setup.exe
+            dist/phoenix-discord-win64-portable.zip
 
   build-macos-dmg:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - name: Install create-dmg (reliable Finder layout + volume icon)
+      - name: Install create-dmg
         run: brew install create-dmg || true
       - name: Build universal styled macOS DMG
         run: |
@@ -38,4 +87,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: phoenix-discord-macos-dmg
-          path: dist/Phoenix-Discord-0.4.1-universal.dmg
+          path: dist/Phoenix-Discord-0.5.0-universal.dmg

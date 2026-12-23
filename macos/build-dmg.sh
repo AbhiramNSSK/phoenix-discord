@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.4.1"
+VERSION="0.5.0"
 APP_NAME="Phoenix Discord"
 DMG_NAME="Phoenix-Discord-${VERSION}-universal.dmg"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
