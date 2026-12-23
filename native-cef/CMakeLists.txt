@@ -11,9 +11,9 @@ endif()
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CEF_ROOT}/cmake")
 find_package(CEF REQUIRED)
 
-# Build libcef_dll_wrapper using the matching MSVC dynamic CRT (/MD).
+# Build libcef_dll_wrapper using static CRT (/MT) so zero VC++ Redistributable is needed on Windows.
 set(USE_SANDBOX OFF CACHE BOOL "" FORCE)
-set(CEF_RUNTIME_LIBRARY_FLAG "/MD" CACHE STRING "" FORCE)
+set(CEF_RUNTIME_LIBRARY_FLAG "/MT" CACHE STRING "" FORCE)
 add_subdirectory("${CEF_ROOT}/libcef_dll" libcef_dll_wrapper)
 
 add_executable(phoenix-discord WIN32
@@ -21,9 +21,9 @@ add_executable(phoenix-discord WIN32
   src/app.rc
 )
 
-# Match CEF's dynamic CRT (/MD) and Win32 Unicode definitions.
-set_property(TARGET phoenix-discord PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-set_property(TARGET libcef_dll_wrapper PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+# Match CEF's static CRT (/MT) and Win32 Unicode definitions.
+set_property(TARGET phoenix-discord PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+set_property(TARGET libcef_dll_wrapper PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
 target_include_directories(phoenix-discord PRIVATE
   "${CEF_ROOT}"
