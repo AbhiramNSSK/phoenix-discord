@@ -1,5 +1,6 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
+mod browser_engine;
 mod icon;
 mod splash;
 
@@ -342,24 +343,19 @@ fn set_idle_memory(webview: &WebView) {
 #[cfg(not(target_os = "windows"))]
 fn set_idle_memory(_webview: &WebView) {}
 
-/// Aggressive Gaming Mode trim (manual tray button & Hibernate only): Low + EmptyWorkingSet.
+/// Trim working sets for an arbitrary root PID + all descendant processes (used by both WebView2 & Browser App modes).
 #[cfg(target_os = "windows")]
-fn trim_memory_for_gaming(webview: &WebView) -> usize {
+fn trim_process_tree(root_pid: u32) -> usize {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
     };
 
-    let _ = webview.set_memory_usage_level(MemoryUsageLevel::Low);
-
     let mut trimmed = 0usize;
-    unsafe {
-        if K32EmptyWorkingSet(GetCurrentProcess()) != 0 {
-            trimmed += 1;
-        }
-    }
-    for pid in collect_descendant_pids(std::process::id()) {
+    let mut pids = vec![root_pid];
+    pids.extend(collect_descendant_pids(root_pid));
+    for pid in pids {
         let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, 0, pid) };
         if !h.is_null() {
             unsafe {
@@ -374,8 +370,151 @@ fn trim_memory_for_gaming(webview: &WebView) -> usize {
 }
 
 #[cfg(not(target_os = "windows"))]
+#[allow(dead_code)]
+fn trim_process_tree(_root_pid: u32) -> usize {
+    0
+}
+
+/// Aggressive Gaming Mode trim (manual tray button & Hibernate only): Low + EmptyWorkingSet.
+#[cfg(target_os = "windows")]
+fn trim_memory_for_gaming(webview: &WebView) -> usize {
+    let _ = webview.set_memory_usage_level(MemoryUsageLevel::Low);
+    trim_process_tree(std::process::id())
+}
+
+#[cfg(not(target_os = "windows"))]
 fn trim_memory_for_gaming(_webview: &WebView) -> usize {
     0
+}
+
+#[cfg(target_os = "windows")]
+fn relaunch_with_engine(app_dir: &Path, mode: browser_engine::EngineMode) {
+    browser_engine::save_engine_mode(app_dir, mode);
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = Command::new(exe)
+            .arg(format!("--engine={}", mode.as_str()))
+            .spawn();
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn run_browser_engine_host(
+    app_dir: PathBuf,
+    log_path: PathBuf,
+    hwnd_path: PathBuf,
+    browser: browser_engine::DetectedBrowser,
+    tray_icon_img: TrayIconImage,
+) {
+    let child = match browser_engine::launch_app_window(&browser, DISCORD_URL, &app_dir) {
+        Ok(c) => c,
+        Err(e) => {
+            let msg = format!("Failed to launch {} app window: {e}", browser.name);
+            log_line(&log_path, &format!("FATAL: {msg}"));
+            show_error_dialog("Phoenix Discord Error", &msg);
+            return;
+        }
+    };
+    let mut child_opt = Some(child);
+    let child_pid = child_opt.as_ref().map(|c| c.id()).unwrap_or(0);
+    log_line(
+        &log_path,
+        &format!(
+            "--- launch v{} --- engine=browser browser=\"{}\" child_pid={child_pid}",
+            env!("CARGO_PKG_VERSION"),
+            browser.name
+        ),
+    );
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let tray_menu = Menu::new();
+    let item_open = MenuItem::new("Open / Focus Phoenix Discord", true, None);
+    let item_trim = MenuItem::new("Gaming Mode: Trim RAM Now", true, None);
+    let item_switch = MenuItem::new("Switch Engine: Try Native WebView2", true, None);
+    let item_log = MenuItem::new("Open Startup Log", true, None);
+    let item_quit = MenuItem::new("Quit", true, None);
+    let sep1 = PredefinedMenuItem::separator();
+    let sep2 = PredefinedMenuItem::separator();
+    let _ = tray_menu.append_items(&[
+        &item_open,
+        &sep1,
+        &item_trim,
+        &item_switch,
+        &item_log,
+        &sep2,
+        &item_quit,
+    ]);
+
+    let id_open = item_open.id().clone();
+    let id_trim = item_trim.id().clone();
+    let id_switch = item_switch.id().clone();
+    let id_log = item_log.id().clone();
+    let id_quit = item_quit.id().clone();
+
+    let _tray = TrayIconBuilder::new()
+        .with_tooltip(&format!("{APP_TITLE} ({})", browser.name))
+        .with_icon(tray_icon_img)
+        .with_menu(Box::new(tray_menu))
+        .build()
+        .expect("failed to create system tray icon");
+
+    let tray_event_rx = TrayIconEvent::receiver();
+    let menu_event_rx = MenuEvent::receiver();
+    let _ = fs::remove_file(&hwnd_path);
+
+    event_loop.run(move |_event, _, control_flow| {
+        *control_flow = ControlFlow::WaitUntil(
+            Instant::now() + std::time::Duration::from_millis(500),
+        );
+
+        // If the user closed the standalone browser app window directly, exit cleanly.
+        if let Some(c) = child_opt.as_mut() {
+            if let Ok(Some(_)) = c.try_wait() {
+                child_opt.take();
+                *control_flow = ControlFlow::Exit;
+                return;
+            }
+        }
+
+        while let Ok(tray_ev) = tray_event_rx.try_recv() {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = tray_ev
+            {
+                if child_opt.is_none() {
+                    child_opt = browser_engine::launch_app_window(&browser, DISCORD_URL, &app_dir).ok();
+                } else {
+                    let _ = browser_engine::launch_app_window(&browser, DISCORD_URL, &app_dir);
+                }
+            }
+        }
+
+        while let Ok(menu_ev) = menu_event_rx.try_recv() {
+            if menu_ev.id == id_open {
+                let _ = browser_engine::launch_app_window(&browser, DISCORD_URL, &app_dir);
+            } else if menu_ev.id == id_trim {
+                let mut n = trim_process_tree(std::process::id());
+                if let Some(c) = child_opt.as_ref() {
+                    n += trim_process_tree(c.id());
+                }
+                log_line(&log_path, &format!("browser_gaming_trim procs={n}"));
+            } else if menu_ev.id == id_switch {
+                if let Some(mut c) = child_opt.take() {
+                    let _ = c.kill();
+                }
+                relaunch_with_engine(&app_dir, browser_engine::EngineMode::WebView2);
+                *control_flow = ControlFlow::Exit;
+            } else if menu_ev.id == id_log {
+                open_log_file(&log_path);
+            } else if menu_ev.id == id_quit {
+                if let Some(mut c) = child_opt.take() {
+                    let _ = c.kill();
+                }
+                *control_flow = ControlFlow::Exit;
+            }
+        }
+    });
 }
 
 #[cfg(target_os = "windows")]
@@ -444,6 +583,17 @@ fn main() {
     let win_icon = WindowIcon::from_rgba(rgba.clone(), iw, ih).ok();
     let tray_icon_img =
         TrayIconImage::from_rgba(rgba, iw, ih).expect("valid procedural tray icon RGBA");
+
+    let _engine_mode = browser_engine::load_engine_mode(&app_dir);
+
+    #[cfg(target_os = "windows")]
+    if _engine_mode == browser_engine::EngineMode::Browser {
+        if let Some(browser) = browser_engine::find_chromium_browser() {
+            run_browser_engine_host(app_dir, log_path, hwnd_path, browser, tray_icon_img);
+            return;
+        }
+        log_line(&log_path, "WARN: --engine=browser requested, no Chromium browser found; trying WebView2");
+    }
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -547,11 +697,29 @@ fn main() {
         Ok(wv) => wv,
         Err(e) => {
             let msg = format!("Failed to initialize WebView runtime: {e}");
-            log_line(&log_path, &format!("FATAL: {msg}"));
+            log_line(&log_path, &format!("WARN: {msg}"));
+            drop(splash_webview);
+            drop(splash_window);
+            drop(window);
+            drop(event_loop);
+
+            #[cfg(target_os = "windows")]
+            if _engine_mode != browser_engine::EngineMode::WebView2 {
+                if let Some(browser) = browser_engine::find_chromium_browser() {
+                    log_line(
+                        &log_path,
+                        &format!("FALLBACK: Switching automatically to dedicated {} app window", browser.name),
+                    );
+                    run_browser_engine_host(app_dir, log_path, hwnd_path, browser, tray_icon_img);
+                    return;
+                }
+            }
+
+            log_line(&log_path, &format!("FATAL: No working engine available ({msg})"));
             show_error_dialog(
                 "Phoenix Discord Error",
                 &format!(
-                    "{msg}\n\nMake sure Microsoft Edge WebView2 Runtime is installed.\nLog: {}",
+                    "{msg}\n\nNo compatible Chromium browser (Chrome, Brave, Opera, Vivaldi, or Edge) was found for fallback.\nInstall Microsoft Edge WebView2 Runtime or Chrome/Brave/Opera.\nLog: {}",
                     log_path.display()
                 ),
             );
@@ -564,7 +732,8 @@ fn main() {
     log_line(
         &log_path,
         &format!(
-            "--- launch v0.4 --- window_created_ms={window_created_ms} webview_ready_ms={webview_ready_ms} host_ram_mb={host_ram_mb:.1}"
+            "--- launch v{} --- engine=webview window_created_ms={window_created_ms} webview_ready_ms={webview_ready_ms} host_ram_mb={host_ram_mb:.1}",
+            env!("CARGO_PKG_VERSION")
         ),
     );
 
@@ -574,6 +743,8 @@ fn main() {
     let item_trim = MenuItem::new("Gaming Mode: Trim RAM Now", true, None);
     let item_hibernate = MenuItem::new("Gaming Mode: Hibernate (Near-Zero RAM)", true, None);
     let item_reload = MenuItem::new("Reload Discord", true, None);
+    #[cfg(target_os = "windows")]
+    let item_switch_browser = MenuItem::new("Switch Engine: Standalone Browser Window", true, None);
     let item_log = MenuItem::new("Open Startup Log", true, None);
     let item_quit = MenuItem::new("Quit", true, None);
     let sep1 = PredefinedMenuItem::separator();
@@ -584,6 +755,8 @@ fn main() {
         &item_trim,
         &item_hibernate,
         &item_reload,
+        #[cfg(target_os = "windows")]
+        &item_switch_browser,
         &item_log,
         &sep2,
         &item_quit,
@@ -593,6 +766,8 @@ fn main() {
     let id_trim = item_trim.id().clone();
     let id_hibernate = item_hibernate.id().clone();
     let id_reload = item_reload.id().clone();
+    #[cfg(target_os = "windows")]
+    let id_switch_browser = item_switch_browser.id().clone();
     let id_log = item_log.id().clone();
     let id_quit = item_quit.id().clone();
 
@@ -669,6 +844,13 @@ fn main() {
             } else if menu_ev.id == id_quit {
                 save_bounds(&bounds_path_loop, &window);
                 let _ = fs::remove_file(&hwnd_path_loop);
+                *control_flow = ControlFlow::Exit;
+            }
+            #[cfg(target_os = "windows")]
+            if menu_ev.id == id_switch_browser {
+                save_bounds(&bounds_path_loop, &window);
+                let _ = fs::remove_file(&hwnd_path_loop);
+                relaunch_with_engine(&app_dir, browser_engine::EngineMode::Browser);
                 *control_flow = ControlFlow::Exit;
             }
         }

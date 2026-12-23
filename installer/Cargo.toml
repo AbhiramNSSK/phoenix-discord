@@ -1,6 +1,6 @@
 [package]
 name = "phoenix-discord-setup"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "Sleek Opera GX / Discord / Google-style native Rust installer for Phoenix Discord"
 

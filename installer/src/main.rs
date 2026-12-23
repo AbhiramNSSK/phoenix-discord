@@ -81,7 +81,7 @@ fn fallback_without_ui(uninstall_mode: bool, reason: &str) {
         let choice = msg_box(
             "Phoenix Discord Setup",
             &format!(
-                "The graphical installer could not start ({reason}).\n\nThis usually means Microsoft Edge WebView2 Runtime is missing or blocked.\n\nInstall Phoenix Discord directly now (with Desktop & Start Menu shortcuts)?"
+                "The graphical installer could not start ({reason}).\n\nInstall Phoenix Discord directly now (Desktop & Start Menu shortcuts)?\n\nNote: Phoenix Discord works even without Edge WebView2 by using Chrome, Brave, Opera, Vivaldi, or Edge in dedicated app-window mode."
             ),
             MB_YESNO | MB_ICONWARNING,
         );
@@ -91,7 +91,7 @@ fn fallback_without_ui(uninstall_mode: bool, reason: &str) {
                     msg_box(
                         "Phoenix Discord Setup",
                         &format!(
-                            "Phoenix Discord v{APP_VERSION} was installed to:\n{}\n\nNote: Phoenix Discord requires Microsoft Edge WebView2 Runtime to run.",
+                            "Phoenix Discord v{APP_VERSION} was installed to:\n{}\n\nIf Edge WebView2 is missing, Phoenix Discord automatically runs inside a dedicated app window using your installed browser (Chrome, Brave, Opera, Vivaldi, or Edge).",
                             exe.display()
                         ),
                         MB_OK | MB_ICONINFORMATION,
