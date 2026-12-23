@@ -334,7 +334,7 @@ public:
                        int /*popup_id*/,
                        const CefString& target_url,
                        const CefString& /*target_frame_name*/,
-                       WindowOpenDisposition /*target_disposition*/,
+                       CefLifeSpanHandler::WindowOpenDisposition /*target_disposition*/,
                        bool /*user_gesture*/,
                        const CefPopupFeatures& /*popupFeatures*/,
                        CefWindowInfo& /*windowInfo*/,
@@ -633,9 +633,8 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
 
     char init_buf[256];
     snprintf(init_buf, sizeof(init_buf),
-             "--- launch v%s --- engine=cef-cpp20 chromium=%d.%d.%d",
-             PHOENIX_VERSION,
-             cef_version_info(4), cef_version_info(5), cef_version_info(6));
+             "--- launch v%s --- engine=cef-cpp20 cef=%s",
+             PHOENIX_VERSION, CEF_VERSION);
     LogLine(init_buf);
 
     if (!CefInitialize(main_args, settings, app, nullptr)) {
