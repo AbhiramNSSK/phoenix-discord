@@ -37,7 +37,7 @@ jobs:
       - name: Configure C++20 CEF app (CMake + MSVC)
         shell: pwsh
         run: |
-          cmake -S native-cef -B build-cef -G "Visual Studio 17 2022" -A x64 -DCEF_ROOT="$env:CEF_ROOT"
+          cmake -S native-cef -B build-cef -A x64 -DCEF_ROOT="$env:CEF_ROOT"
 
       - name: Build Phoenix Discord CEF (Release)
         shell: pwsh
