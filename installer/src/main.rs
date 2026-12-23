@@ -10,7 +10,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
-use wry::WebViewBuilder;
+use wry::{WebContext, WebViewBuilder};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -19,8 +19,101 @@ const APP_EXE_BYTES: &[u8] = include_bytes!("../../target/release/phoenix-discor
 const APP_ICON_BYTES: &[u8] = include_bytes!("../../assets/phoenix.ico");
 const UI_HTML: &str = include_str!("ui.html");
 const APP_NAME: &str = "Phoenix Discord";
-const APP_VERSION: &str = "0.2.0";
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn setup_log_path() -> PathBuf {
+    std::env::temp_dir().join("phoenix-discord-setup.log")
+}
+
+fn log_setup(msg: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(setup_log_path())
+    {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
+/// Dedicated, guaranteed-writable WebView2 user data directory inside %TEMP%,
+/// completely separate from both the installer's launch folder (which may be
+/// read-only/protected) and %LOCALAPPDATA%\PhoenixDiscord (which uninstall may wipe).
+fn setup_webview_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("PhoenixDiscordSetup-wv2-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+#[cfg(target_os = "windows")]
+fn msg_box(title: &str, text: &str, flags: u32) -> i32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
+    let t: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let m: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), flags) }
+}
+
+#[cfg(target_os = "windows")]
+fn fallback_without_ui(uninstall_mode: bool, reason: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO,
+    };
+    log_setup(&format!("WebView UI unavailable: {reason}"));
+    if uninstall_mode {
+        let choice = msg_box(
+            "Phoenix Discord Uninstall",
+            &format!(
+                "The graphical uninstaller could not start ({reason}).\n\nUninstall Phoenix Discord now? (Your saved Discord login/cache will be kept.)"
+            ),
+            MB_YESNO | MB_ICONWARNING,
+        );
+        if choice == IDYES {
+            perform_uninstall(false, |_, _, _| {});
+            msg_box(
+                "Phoenix Discord Uninstall",
+                "Phoenix Discord has been uninstalled.",
+                MB_OK | MB_ICONINFORMATION,
+            );
+        }
+    } else {
+        let choice = msg_box(
+            "Phoenix Discord Setup",
+            &format!(
+                "The graphical installer could not start ({reason}).\n\nThis usually means Microsoft Edge WebView2 Runtime is missing or blocked.\n\nInstall Phoenix Discord directly now (with Desktop & Start Menu shortcuts)?"
+            ),
+            MB_YESNO | MB_ICONWARNING,
+        );
+        if choice == IDYES {
+            match perform_install(true, true, false, |_, _, _| {}) {
+                Ok(exe) => {
+                    msg_box(
+                        "Phoenix Discord Setup",
+                        &format!(
+                            "Phoenix Discord v{APP_VERSION} was installed to:\n{}\n\nNote: Phoenix Discord requires Microsoft Edge WebView2 Runtime to run.",
+                            exe.display()
+                        ),
+                        MB_OK | MB_ICONINFORMATION,
+                    );
+                }
+                Err(e) => {
+                    log_setup(&format!("Fallback install failed: {e}"));
+                    msg_box(
+                        "Phoenix Discord Setup Error",
+                        &format!("Installation failed:\n{e}\n\nLog: {}", setup_log_path().display()),
+                        MB_OK | MB_ICONERROR,
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn fallback_without_ui(_uninstall_mode: bool, reason: &str) {
+    eprintln!("Phoenix Discord Setup UI unavailable: {reason}");
+}
 
 enum UiEvent {
     Progress(u32, String, bool),
@@ -214,11 +307,19 @@ fn perform_uninstall(wipe_data: bool, report: impl Fn(u32, &str, bool)) {
     }
 
     // Schedule removal of the uninstaller itself after exit.
-    let uninst_dir = dir.to_string_lossy().into_owned();
-    let _ = Command::new("cmd")
-        .args(["/C", &format!("ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{uninst_dir}\"")])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
+    #[cfg(target_os = "windows")]
+    {
+        let uninst_dir = dir.to_string_lossy().into_owned();
+        let _ = Command::new("cmd")
+            .args([
+                "/C",
+                &format!("ping 127.0.0.1 -n 3 > nul && rmdir /s /q \"{uninst_dir}\""),
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = &dir;
 
     report(100, "Done", false);
 }
@@ -240,7 +341,19 @@ fn apply_win11_chrome(window: &tao::window::Window) {
 fn apply_win11_chrome(_window: &tao::window::Window) {}
 
 fn js_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('\'', "\\'").replace('\n', " ")
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '"' => out.push_str("\\\""),
+            '\r' => out.push(' '),
+            '\n' => out.push(' '),
+            '\u{2028}' | '\u{2029}' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn main() {
@@ -248,11 +361,15 @@ fn main() {
     let uninstall_mode = args.iter().any(|a| a == "--uninstall");
     let silent_mode = args.iter().any(|a| a == "--silent");
 
+    log_setup(&format!(
+        "--- setup v{APP_VERSION} start --- uninstall={uninstall_mode} silent={silent_mode}"
+    ));
+
     if silent_mode {
         if uninstall_mode {
             perform_uninstall(false, |_, _, _| {});
-        } else {
-            let _ = perform_install(true, true, false, |_, _, _| {});
+        } else if let Err(e) = perform_install(true, true, false, |_, _, _| {}) {
+            log_setup(&format!("silent install failed: {e}"));
         }
         return;
     }
@@ -260,27 +377,41 @@ fn main() {
     let event_loop = EventLoopBuilder::<UiEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    let window = WindowBuilder::new()
+    let window = match WindowBuilder::new()
         .with_title("Phoenix Discord Setup")
         .with_inner_size(LogicalSize::new(560.0, 420.0))
         .with_resizable(false)
         .with_decorations(false)
         .build(&event_loop)
-        .expect("failed to create installer window");
+    {
+        Ok(w) => w,
+        Err(e) => {
+            fallback_without_ui(uninstall_mode, &format!("window creation failed: {e}"));
+            return;
+        }
+    };
 
     apply_win11_chrome(&window);
 
     let init_script = if uninstall_mode {
-        "window.addEventListener('DOMContentLoaded', () => window.__setMode('uninstall'));"
+        "window.__INSTALLER_MODE='uninstall';if(window.__setMode){window.__setMode('uninstall');}else{window.addEventListener('DOMContentLoaded',()=>window.__setMode&&window.__setMode('uninstall'));}"
     } else {
         ""
     };
 
+    let wv_dir = setup_webview_dir();
+    let wv_dir_cleanup = wv_dir.clone();
+    let mut web_context = WebContext::new(Some(wv_dir));
+
     let ipc_proxy = proxy.clone();
-    let webview = WebViewBuilder::new()
+    let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_html(UI_HTML)
-        .with_background_color((10, 10, 15, 255))
-        .with_initialization_script(init_script)
+        .with_background_color((10, 10, 15, 255));
+    if !init_script.is_empty() {
+        builder = builder.with_initialization_script(init_script);
+    }
+
+    let webview = match builder
         .with_ipc_handler(move |req| {
             let body = req.body().as_str();
             if body == "drag" {
@@ -290,8 +421,15 @@ fn main() {
             } else if body == "close" {
                 let _ = ipc_proxy.send_event(UiEvent::Progress(997, "__CLOSE__".into(), false));
             } else if body == "launch" {
-                let exe = install_dir().join("phoenix-discord.exe");
-                let _ = Command::new(&exe).spawn();
+                let dir = install_dir();
+                let exe = dir.join("phoenix-discord.exe");
+                if exe.exists() {
+                    if let Err(e) = Command::new(&exe).current_dir(&dir).spawn() {
+                        log_setup(&format!("launch failed: {e}"));
+                    }
+                } else {
+                    log_setup(&format!("launch skipped: missing {}", exe.display()));
+                }
                 let _ = ipc_proxy.send_event(UiEvent::Progress(997, "__CLOSE__".into(), false));
             } else if let Some(json) = body.strip_prefix("install:") {
                 let desktop = json.contains("\"desktop\":true");
@@ -307,6 +445,7 @@ fn main() {
                             let _ = p.send_event(UiEvent::Done(path.to_string_lossy().into_owned()));
                         }
                         Err(e) => {
+                            log_setup(&format!("install failed: {e}"));
                             let _ = p.send_event(UiEvent::Error(e));
                         }
                     }
@@ -324,8 +463,17 @@ fn main() {
             }
         })
         .build(&window)
-        .expect("failed to create installer WebView");
+    {
+        Ok(wv) => wv,
+        Err(e) => {
+            drop(window);
+            let _ = fs::remove_dir_all(&wv_dir_cleanup);
+            fallback_without_ui(uninstall_mode, &format!("WebView2 init failed: {e}"));
+            return;
+        }
+    };
 
+    let mut webview_opt = Some(webview);
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
 
@@ -337,27 +485,39 @@ fn main() {
                 window.set_minimized(true);
             }
             Event::UserEvent(UiEvent::Progress(997, ref s, _)) if s == "__CLOSE__" => {
+                webview_opt.take();
+                let _ = fs::remove_dir_all(&wv_dir_cleanup);
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(UiEvent::Progress(pct, msg, indet)) => {
-                let js = format!("window.__progress({pct}, '{}', {indet});", js_escape(&msg));
-                let _ = webview.evaluate_script(&js);
+                if let Some(wv) = webview_opt.as_ref() {
+                    let js = format!("window.__progress({pct}, '{}', {indet});", js_escape(&msg));
+                    let _ = wv.evaluate_script(&js);
+                }
             }
             Event::UserEvent(UiEvent::Done(path)) => {
-                let js = format!("window.__done('{}');", js_escape(&path));
-                let _ = webview.evaluate_script(&js);
+                if let Some(wv) = webview_opt.as_ref() {
+                    let js = format!("window.__done('{}');", js_escape(&path));
+                    let _ = wv.evaluate_script(&js);
+                }
             }
             Event::UserEvent(UiEvent::Uninstalled) => {
-                let _ = webview.evaluate_script("window.__uninstalled();");
+                if let Some(wv) = webview_opt.as_ref() {
+                    let _ = wv.evaluate_script("window.__uninstalled();");
+                }
             }
             Event::UserEvent(UiEvent::Error(err)) => {
-                let js = format!("window.__error('{}');", js_escape(&err));
-                let _ = webview.evaluate_script(&js);
+                if let Some(wv) = webview_opt.as_ref() {
+                    let js = format!("window.__error('{}');", js_escape(&err));
+                    let _ = wv.evaluate_script(&js);
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                webview_opt.take();
+                let _ = fs::remove_dir_all(&wv_dir_cleanup);
                 *control_flow = ControlFlow::Exit;
             }
             _ => {}

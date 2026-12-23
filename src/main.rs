@@ -217,8 +217,23 @@ fn write_instance_hwnd(path: &Path, window: &Window) {
 fn write_instance_hwnd(_path: &Path, _window: &Window) {}
 
 #[cfg(target_os = "windows")]
+fn show_error_dialog(title: &str, text: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let t: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let m: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), m.as_ptr(), t.as_ptr(), MB_OK | MB_ICONERROR);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn show_error_dialog(title: &str, text: &str) {
+    eprintln!("{title}: {text}");
+}
+
+#[cfg(target_os = "windows")]
 fn ensure_single_instance(hwnd_path: &Path) -> Option<windows_sys::Win32::Foundation::HANDLE> {
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IsWindow, PostMessageW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
@@ -247,6 +262,7 @@ fn ensure_single_instance(hwnd_path: &Path) -> Option<windows_sys::Win32::Founda
                 }
             }
         }
+        unsafe { CloseHandle(handle) };
         return None;
     }
     Some(handle)
@@ -451,8 +467,13 @@ fn main() {
     apply_dark_titlebar(&window);
     write_instance_hwnd(&hwnd_path, &window);
 
+    // Share ONE WebContext inside %LOCALAPPDATA%\PhoenixDiscord\webview2 between the
+    // splash screen and the main Discord WebView so we never spawn a second WebView2
+    // environment in the executable's directory (which can fail/crash in protected folders).
+    let mut web_context = WebContext::new(Some(profile_dir));
+
     // Sleek instant Phoenix splash screen shown while discord.com/app loads in parallel.
-    let splash_window = WindowBuilder::new()
+    let mut splash_window = WindowBuilder::new()
         .with_title("Phoenix Discord Loading")
         .with_inner_size(LogicalSize::new(320.0, 260.0))
         .with_resizable(false)
@@ -465,12 +486,15 @@ fn main() {
 
     let splash_webview = splash_window.as_ref().and_then(|sw| {
         apply_dark_titlebar(sw);
-        WebViewBuilder::new()
+        WebViewBuilder::new_with_web_context(&mut web_context)
             .with_html(splash::splash_html())
             .with_background_color((10, 10, 15, 255))
             .build(sw)
             .ok()
     });
+    if splash_webview.is_none() {
+        splash_window.take();
+    }
 
     // Safety fallback: reveal main window even if offline or slow CDN takes >6s.
     let fallback_proxy = proxy.clone();
@@ -481,13 +505,12 @@ fn main() {
 
     let window_created_ms = start.elapsed().as_millis();
 
-    let mut web_context = WebContext::new(Some(profile_dir));
     let first_load_logged = Arc::new(AtomicBool::new(false));
     let first_load_flag = Arc::clone(&first_load_logged);
     let proxy_load = proxy.clone();
     let proxy_title = proxy.clone();
 
-    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+    let webview = match WebViewBuilder::new_with_web_context(&mut web_context)
         .with_url(DISCORD_URL)
         .with_background_color((18, 18, 20, 255))
         .with_autoplay(true)
@@ -520,7 +543,21 @@ fn main() {
             }
         })
         .build(&window)
-        .expect("failed to build native WebView instance");
+    {
+        Ok(wv) => wv,
+        Err(e) => {
+            let msg = format!("Failed to initialize WebView runtime: {e}");
+            log_line(&log_path, &format!("FATAL: {msg}"));
+            show_error_dialog(
+                "Phoenix Discord Error",
+                &format!(
+                    "{msg}\n\nMake sure Microsoft Edge WebView2 Runtime is installed.\nLog: {}",
+                    log_path.display()
+                ),
+            );
+            return;
+        }
+    };
 
     let webview_ready_ms = start.elapsed().as_millis();
     let host_ram_mb = process_working_set_mb();

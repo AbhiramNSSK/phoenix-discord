@@ -398,6 +398,11 @@
 
   window.__done = (path) => {
     showOnly("viewDone");
+    const chk = document.querySelector(".check");
+    chk.textContent = "✓";
+    chk.style.color = "var(--ok)";
+    chk.style.background = "rgba(35, 209, 139, 0.14)";
+    chk.style.borderColor = "rgba(35, 209, 139, 0.45)";
     $("doneTitle").textContent = "Phoenix Discord is ready";
     $("doneSub").textContent = path;
     $("footActions").innerHTML =
@@ -407,6 +412,11 @@
 
   window.__uninstalled = () => {
     showOnly("viewDone");
+    const chk = document.querySelector(".check");
+    chk.textContent = "✓";
+    chk.style.color = "var(--ok)";
+    chk.style.background = "rgba(35, 209, 139, 0.14)";
+    chk.style.borderColor = "rgba(35, 209, 139, 0.45)";
     $("doneTitle").textContent = "Phoenix Discord removed";
     $("doneSub").textContent = "All program files, shortcuts, and registry entries were removed.";
     $("footActions").innerHTML =
@@ -415,13 +425,20 @@
 
   window.__error = (msg) => {
     showOnly("viewDone");
+    const chk = document.querySelector(".check");
+    chk.textContent = "!";
+    chk.style.color = "#ff5c7c";
+    chk.style.background = "rgba(255, 92, 124, 0.14)";
+    chk.style.borderColor = "rgba(255, 92, 124, 0.45)";
     $("doneTitle").textContent = "Something went wrong";
     $("doneSub").textContent = msg;
-    document.querySelector(".check").textContent = "!";
-    document.querySelector(".check").style.color = "#ff5c7c";
     $("footActions").innerHTML =
       '<button class="btn btn-ghost" onclick="send(\'close\')">Close</button>';
   };
+
+  if (window.__INSTALLER_MODE === "uninstall") {
+    window.__setMode("uninstall");
+  }
 </script>
 </body>
 </html>
